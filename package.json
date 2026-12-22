@@ -16,10 +16,7 @@
     "typecheck": "tsc --noEmit",
     "build": "bun build src/index.ts --target=node --format=esm --packages=external --outdir=dist",
     "test:unit": "bun test tests/unit",
-    "test:contract": "bun test tests/contract",
-    "test:perf": "bun tests/performance/core.ts",
-    "probe:h0": "node probes/h0-host.mjs",
-    "probe:wire": "node probes/h0-wire.mjs"
+    "test:contract": "bun test tests/contract"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.9.1",
