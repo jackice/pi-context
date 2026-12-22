@@ -1,0 +1,73 @@
+# pi-context
+
+Experimental, recoverable tool-output deduplication for Pi. Version `0.1.0-alpha.1` is an opt-in observe/manual candidate, **not a general-purpose context compressor or a stable release**.
+
+## Status and limitations
+
+Scoped functional-safety acceptance passed on Pi 1.9.1: strict native-read deduplication, persisted ownership reconciliation, independently authorized recovery, safe-boundary restore, branch isolation and isolated package roundtrips. This does not establish broad compatibility or natural-task benefit. The original H5 quality/benefit gate remains unaccepted. Automatic mode, log reduction (R2), endpoint deduplication and custom rendering remain disabled.
+
+Natural-history discovery did not establish eligible opportunities under the current conservative rules. Expect frequent no-ops. Token reduction is an estimate, not provider billing or quota savings. Context edits do not shrink the Session file.
+
+## Installation and opt-in use
+
+This repository prepares an experimental alpha package; registry publication is a separate maintainer decision. To try the source locally with an existing Pi installation:
+
+```sh
+bun install --ignore-scripts
+bun run build
+npm pack --dry-run
+```
+
+Load only `dist/index.js` through Pi's public extension loader. Do not load anything under `probes/` in daily sessions. Start with an isolated agent directory and synthetic project. Default mode is `observe`; no production configuration is changed by building this repository. Do not upgrade Pi to install this extension.
+
+## Commands
+
+- `/context`: verified status and failure reasons.
+- `/context off` / `/context observe`: stop new pruning or enable analysis/manual requests. Auto activation is rejected.
+- `/shake preview`: read-only plan; it neither schedules work nor promises savings.
+- `/shake`: schedule one attempt at the next safe completed tool boundary. It does not call a model or immediately change the next request. No candidates ends the request as a no-op; it is not continuous background pruning.
+- `/shake cancel`: cancel an unsubmitted request.
+- `/context recover <entry-id> [cursor]`: independently authorized original-text pagination without a model call. The `context_recover` tool uses the same per-page checks.
+- `/context restore [entry-id]`: confirm and schedule reverse edits at a safe boundary, including in off mode.
+- `/context restore cancel`: cancel remaining unsubmitted restoration work.
+
+Reading originals does not restore model context. Recovery is limited to verified reductions in the active branch; arbitrary paths, sessions and forged references are rejected. UTF-8 cursors are byte offsets. Requests can remain pending when no safe tool boundary is reachable. Failed/unknown state is never proof of completion.
+
+## Safety and compatibility
+
+Only strictly identical, complete native-read results with verified runtime identity can be reduced. Different versions, uncertain paths/ranges, parallel or incomplete exchanges, errors, mixed content, unknown tools and independent metadata stay unchanged. Recent 16K estimated tokens and two execution turns remain protected. A complete, original visible Anchor is required at reduction time and is not reduced again.
+
+Source-enriched read results with independent metadata remain unchanged; pi-sources can therefore make Shake a no-op. Companion workflow approval/tool policies remain authoritative and may reject model-triggered recovery. This project does not modify companion extensions to bypass their policies.
+
+Native compaction is controlled by Pi. Verified historical references in native summaries do not promise raw text remains visible. Recovery still requires the original Session, branch/hash verification and fresh authorization. This extension does not reconstruct checkpoint-external context or override native compaction.
+
+Journal reconciliation is bounded, by default 2,000 ancestor entries and 8 MiB. Exhaustion fails closed with `scan_budget_exceeded`: writes and recovery are unavailable when ownership is unknown. This is a large-session limitation, not unbounded-history support. Peer `>=1.9.1` denotes the minimum public capabilities, not certification of every future release.
+
+## Configuration
+
+Configuration is read only from `pi-context.json` in the public Pi agent directory, normally `~/.pi/agent/`. No file is needed for defaults. Project instructions are never configuration. Invalid configuration disables new pruning but does not bypass recovery authorization.
+
+```json
+{"version":1,"mode":"observe","protectRecentTokens":16000,"protectRecentExecutionTurns":2,"minSavingsTokens":4000,"targetSavingsTokens":8000,"autoPressureRatio":0.60,"minRegionTokens":400,"maxEditsPerBoundary":16,"minTurnsBetweenAuto":4,"maxScanEntries":2000,"maxScanBytes":8388608,"maxRecoveryBytes":16384,"enableLogReduction":false}
+```
+
+Unknown fields are rejected. Protection/savings floors cannot be lowered below defaults. Limits: 1–64 edits, 4–16384 recovery bytes, up to 10,000 scan entries and 32 MiB. Accepting an auto/R2 configuration field does not enable those capabilities.
+
+## Disable, restore and uninstall
+
+Use `/context off` to stop new reductions. Confirm and schedule `/context restore`, reach a safe tool boundary, then inspect verified status before removing the extension. Uninstall does **not** undo persisted edits. Keep the original Session for authorized recovery. If restore cannot complete, preserve the Session and explicitly accept the residual projection; do not claim context has been restored. Reinstallation does not automatically undo or replay old plans.
+
+## Development and evidence
+
+```sh
+bun install --frozen-lockfile --ignore-scripts
+bun run typecheck
+bun run test:unit
+bun run test:contract
+bun run build
+npm pack --dry-run
+```
+
+CI uses synthetic unit/contract fixtures and no personal credentials. Real-host and provider evidence was collected separately; private/raw logs are intentionally excluded from Git. The local checkout may contain additional diagnostics that are not part of the public source snapshot. Tests do not establish natural-task benefit. No automatic mode or stable-release claim follows from the experimental safety acceptance.
+
+ESM output keeps packages external and does not bundle Pi or pi-tui. License: MIT.
