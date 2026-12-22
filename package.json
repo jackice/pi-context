@@ -1,6 +1,6 @@
 {
   "name": "@jackice/pi-context",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/jackice/pi-context.git" },
   "publishConfig": { "access": "public", "tag": "alpha" },
@@ -10,7 +10,8 @@
   "files": ["dist", "README.md", "CHANGELOG.md", "LICENSE"],
   "pi": { "extensions": ["./dist/index.js"] },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": ">=1.9.1"
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
@@ -23,9 +24,7 @@
     "@types/node": "^25.0.0",
     "fast-check": "^5.0.1",
     "typescript": "^5.9.0",
-    "undici": "8.12.4"
-  },
-  "dependencies": {
-    "typebox": "^1.4.10"
+    "undici": "8.12.4",
+    "typebox": "1.4.10"
   }
 }

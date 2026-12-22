@@ -4,18 +4,17 @@
   "workspaces": {
     "": {
       "name": "@jackice/pi-context",
-      "dependencies": {
-        "typebox": "^1.4.10",
-      },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.9.1",
         "@types/node": "^25.0.0",
         "fast-check": "^5.0.1",
+        "typebox": "1.4.10",
         "typescript": "^5.9.0",
         "undici": "8.12.4",
       },
       "peerDependencies": {
-        "@earendil-works/pi-coding-agent": ">=1.9.1",
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
       },
     },
   },

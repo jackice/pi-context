@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.0-alpha.2 — 2026-12-22
+
+- Declare host-provided runtime packages as wildcard peers and keep local development versions separate to avoid duplicate runtime modules.
+
 ## 0.1.0-alpha.1 — Unreleased
 
 - Prepare an opt-in experimental observe/manual strict native-read deduplicator.
