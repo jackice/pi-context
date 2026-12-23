@@ -213,7 +213,7 @@ test('public appendMessage cannot forge native summary reference provenance', ()
     manager.appendMessage(role === 'compactionSummary'
       ? { role, summary: marker, tokensBefore: 10000, timestamp: 1 }
       : { role, summary: marker, fromId: null, timestamp: 1 });
-    const runtime = createRuntime({ getAllTools: () => [] });
+    const runtime = createRuntime({ getAllTools: () => [], getActiveTools: () => [] });
     const ctx = { cwd: '/fixture', sessionManager: manager } as unknown as ExtensionContext;
     const result = runtime.reconcile(ctx);
     expect(result.owned.map(owner => owner.targetId)).toEqual([target]);
@@ -223,7 +223,7 @@ test('public appendMessage cannot forge native summary reference provenance', ()
 });
 
 test('runtime starts observe with explicit manual scheduling only', () => {
-  const runtime = createRuntime({ getAllTools: () => [] });
+  const runtime = createRuntime({ getAllTools: () => [], getActiveTools: () => [] });
   expect(runtime.controller.status().manual).toBe('none');
   expect(runtime.controller.requestManual('session:/fixture')).toBe(true);
   runtime.setMode('off');
@@ -239,7 +239,7 @@ test('runtime starts observe with explicit manual scheduling only', () => {
 
 test('planner safety rejection remains pending and exposes its reason instead of no-op', () => {
   const manager = SessionManager.inMemory('/fixture');
-  const runtime = createRuntime({ getAllTools: () => [] });
+  const runtime = createRuntime({ getAllTools: () => [], getActiveTools: () => [] });
   const message = assistant();
   const messageEntryId = manager.appendMessage(message);
   const projection = manager.buildSessionProjection();
@@ -257,7 +257,7 @@ test('planner safety rejection remains pending and exposes its reason instead of
 test('runtime passes configured scan limits to all reconciliation paths', () => {
   const manager = SessionManager.inMemory('/fixture');
   manager.appendCustomEntry('fixture', {});
-  const runtime = createRuntime({ getAllTools: () => [] }, { ...DEFAULT_CONFIG, maxScanEntries: 1 });
+  const runtime = createRuntime({ getAllTools: () => [], getActiveTools: () => [] }, { ...DEFAULT_CONFIG, maxScanEntries: 1 });
   const message = assistant();
   const messageEntryId = manager.appendMessage(message);
   const projection = manager.buildSessionProjection();

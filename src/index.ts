@@ -21,7 +21,7 @@ export default function piContext(pi: ExtensionAPI): void {
     }
   } catch { invalidConfig = true; }
   const runtime = createRuntime(pi, config);
-  let mode = invalidConfig || config.mode === 'auto' ? 'off' as const : config.mode;
+  let mode = invalidConfig ? 'off' as const : config.mode;
   runtime.setMode(mode);
   let collision = false;
   let recordedManual: string | undefined;
@@ -60,7 +60,7 @@ export default function piContext(pi: ExtensionAPI): void {
     runtime.reset(); recordedManual = undefined;
     const intent = resolveSessionIntent(ctx.sessionManager.getBranch());
     const restoredMode = intent.mode ?? config.mode;
-    mode = invalidConfig ? 'off' : restoredMode === 'auto' ? 'observe' : restoredMode;
+    mode = invalidConfig ? 'off' : restoredMode;
     runtime.setMode(mode);
     const journal = runtime.reconcile(ctx);
     if (!invalidConfig && intent.manual?.state === 'pending') {
@@ -112,10 +112,11 @@ export default function piContext(pi: ExtensionAPI): void {
       const journal = runtime.reconcile(ctx);
       const intent = resolveSessionIntent(ctx.sessionManager.getBranch());
       const restore = runtime.restoreStatus();
-      notify(ctx, contextStatus(mode, journal, runtime.controller.status().manual, runtime.restorePending().length, runtime.previewCurrent(ctx), runtime.manualReason() ?? intent.manual?.reason, restore.reason ?? intent.restore?.reason)); return;
+      const auto = runtime.autoStatus();
+      notify(ctx, `${contextStatus(mode, journal, runtime.controller.status().manual, runtime.restorePending().length, runtime.previewCurrent(ctx), runtime.manualReason() ?? intent.manual?.reason, restore.reason ?? intent.restore?.reason)} · auto ${auto.state}${auto.reason ? ` (${auto.reason})` : ''} · pressure ${auto.pressureRatio === undefined ? 'unknown' : `${(auto.pressureRatio * 100).toFixed(1)}%`} · cooldown ${auto.cooldownRemaining}`); return;
     }
     if (command.kind === 'mode') {
-      if (command.mode === 'auto') { notify(ctx, 'Auto mode disabled: provider/cache/benefit gates not accepted', 'warning'); return; }
+      if (collision && command.mode !== 'off') { notify(ctx, 'New context edits disabled: context_recover tool collision', 'warning'); return; }
       if (invalidConfig && command.mode !== 'off') { notify(ctx, 'Invalid global configuration: new context edits remain disabled until reload with valid configuration', 'warning'); return; }
       mode = command.mode; runtime.setMode(mode); persist('mode', 'completed', { mode }); notify(ctx, `Context mode ${mode}`); return;
     }

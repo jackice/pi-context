@@ -1,6 +1,6 @@
 {
   "name": "@jackice/pi-context",
-  "version": "0.1.0-alpha.2",
+  "version": "0.1.1",
   "license": "MIT",
   "repository": { "type": "git", "url": "git+https://github.com/jackice/pi-context.git" },
   "publishConfig": { "access": "public", "tag": "alpha" },

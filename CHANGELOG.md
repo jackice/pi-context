@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-12-23
+
+- Add opt-in automatic strict R1 scheduling at safe completed execution boundaries.
+- Retain default observe mode, protected recent exchanges, full Anchors, verified ownership and authorized recovery.
+- Require observable context pressure, minimum net savings and branch-scoped cooldown after verified commits.
+- Preserve restore/manual priority and expose automatic skip reasons without extra model calls.
+- Keep lossy structured compression, R2 and endpoint policies disabled. Natural-task coverage, caching and overall benefit remain unestablished; the original H5 gate has not passed.
+
 ## 0.1.0-alpha.2 — 2026-12-22
 
 - Declare host-provided runtime packages as wildcard peers and keep local development versions separate to avoid duplicate runtime modules.

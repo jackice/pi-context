@@ -293,3 +293,25 @@ test('journal safety conflict leaves manual pending with a visible reason', asyn
     expect(h.notices.at(-1)).toContain('manual pending');
   } finally { h.close(); }
 });
+
+test('explicit auto activation persists across reload and can be disabled', async () => {
+  const h = harness();
+  try {
+    await h.command('context', 'auto');
+    expect(resolveSessionIntent(h.manager.getBranch()).mode).toBe('auto');
+    h.emit('session_start');
+    await h.command('context', '');
+    expect(h.notices.at(-1)).toContain('pi-context · auto');
+    await h.command('context', 'off');
+    expect(resolveSessionIntent(h.manager.getBranch()).mode).toBe('off');
+  } finally { h.close(); }
+});
+
+test('tool collision refuses auto activation without persisting a mode', async () => {
+  const h = harness(true);
+  try {
+    await h.command('context', 'auto');
+    expect(resolveSessionIntent(h.manager.getBranch()).mode).toBeUndefined();
+    expect(h.notices.at(-1)).toContain('collision');
+  } finally { h.close(); }
+});

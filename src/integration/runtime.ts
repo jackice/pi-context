@@ -1,16 +1,17 @@
 import { createHash, randomUUID } from 'node:crypto';
-import type { ExtensionAPI, ExtensionContext, SessionBoundaryDraft, TurnEndEvent } from '@earendil-works/pi-coding-agent';
+import type { ExtensionAPI, ExtensionContext, SessionBoundaryDraft, SessionEntry, TurnEndEvent } from '@earendil-works/pi-coding-agent';
 import { DEFAULT_CONFIG, type ContextConfig } from '../config.ts';
 import { planShake } from '../core/planner.ts';
 import type { ShakePlan } from '../core/types.ts';
 import { buildBatch, reconcile, type JournalResult } from './journal.ts';
 import { createSnapshotTracker } from './snapshot.ts';
 import { createBoundaryController } from './boundary.ts';
+import { autoCooldown, autoPressure, type AutoCooldown, type AutoStatus } from './auto.ts';
 
 type ProjectionEntries = TurnEndEvent['context']['contextEntries'];
 type RestoreFailure = 'ownership_lost' | 'projection_unavailable' | 'scope_changed' | 'restore_unverified';
 
-export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: ContextConfig = DEFAULT_CONFIG) {
+export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools' | 'getActiveTools'>, config: ContextConfig = DEFAULT_CONFIG) {
   const tracker = createSnapshotTracker();
   const controller = createBoundaryController();
   let mode: ContextConfig['mode'] = config.mode;
@@ -24,6 +25,33 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
   let manualRequestId: string | undefined;
   let boundary: { messageEntryId: string; toolResultEntryIds: readonly string[]; turnIndex: number; scope: string } | undefined;
   let manualReason: string | undefined;
+  let autoScope: string | undefined;
+  let autoState: AutoStatus = { state: 'idle', cooldownRemaining: 0 };
+  let autoPending: { batchId: string; scope: string; leafId: string | undefined } | undefined;
+  let autoBlockedLeaf: string | undefined;
+  let autoCooldownReason: string | undefined;
+  function reconcileAuto(journal: JournalResult, branch: readonly SessionEntry[], scope: string): void {
+    if (autoScope !== scope) {
+      autoScope = scope; autoPending = undefined; autoBlockedLeaf = undefined; autoState = { state: 'idle', cooldownRemaining: 0 };
+    }
+    if (journal.conflicts.length) return;
+    const cooldown: AutoCooldown = mode === 'auto' || autoPending ? autoCooldown(branch, journal, config.minTurnsBetweenAuto) : { remaining: 0 };
+    autoCooldownReason = cooldown.reason;
+    autoState = { ...autoState, cooldownRemaining: cooldown.remaining };
+    if (!autoPending) return;
+    if (autoPending.scope !== scope || !branch.some(entry => entry.id === autoPending?.leafId)) {
+      autoPending = undefined; autoBlockedLeaf = undefined; autoState = { state: 'idle', cooldownRemaining: cooldown.remaining }; return;
+    }
+    const batch = journal.batches.find(entry => entry.batchId === autoPending?.batchId);
+    if (batch?.targets.some(target => target.editId !== null)) {
+      autoState = { state: 'verified', cooldownRemaining: cooldown.remaining, batchId: autoPending.batchId };
+      autoPending = undefined;
+    } else if (batch || branch.at(-1)?.id !== autoPending.leafId) {
+      autoBlockedLeaf = branch.at(-1)?.id;
+      autoState = { state: 'skipped', reason: 'auto_unverified', cooldownRemaining: cooldown.remaining, batchId: autoPending.batchId };
+      autoPending = undefined;
+    }
+  }
   const journalAt = (ctx: ExtensionContext, entries: ProjectionEntries): JournalResult => reconcile(ctx.sessionManager.getBranch(), { projectionEntries: entries, maxScanEntries: config.maxScanEntries, maxScanBytes: config.maxScanBytes });
   function restoreEligible(journal: JournalResult, entries: ProjectionEntries): readonly string[] {
     if (journal.conflicts.some(reason => reason === 'journal_conflict' || reason === 'scan_budget_exceeded')) return [];
@@ -36,7 +64,7 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
     });
   }
   function reconcileRequests(journal: JournalResult, entries: ProjectionEntries, scope: string): void {
-    // An incomplete scan cannot prove submission, loss of ownership, or completion.
+    // 不完整扫描不能证明提交、所有权丢失或完成。
     if (journal.conflicts.includes('scan_budget_exceeded')) return;
     const pendingBatch = controller.status().batchId;
     if (pendingBatch) {
@@ -57,7 +85,7 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
     if (restoreReason) { restoreIds = []; restoreState = 'failed'; }
     restoreBatch = undefined;
   }
-  function makePlan(event: TurnEndEvent, ctx: ExtensionContext, journal: JournalResult, batchId: string): ShakePlan {
+  function makePlan(event: TurnEndEvent, ctx: ExtensionContext, journal: JournalResult, batchId: string, automatic = false): ShakePlan {
     const branch = ctx.sessionManager.getBranch();
     if (!journal.canWrite) return { edits: [], estimatedSavings: 0, reason: 'anchor_conflict' };
     const projectedTargetIds = new Set<string>();
@@ -69,7 +97,7 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
       return [{ targetId: owner.targetId, anchorId: owner.anchorId, originalText: raw.message.content[0].text }];
     });
     const snapshot = tracker.snapshot(event, ctx, { anchors, protectedAnchorIds: journal.protectedAnchorIds, restoredIds: journal.restoredTargetIds }, config);
-    return planShake(snapshot, { ...config, minSavingsTokens: 1 }, batchId);
+    return planShake(snapshot, automatic ? config : { ...config, minSavingsTokens: 1 }, batchId);
   }
   return {
     tracker,
@@ -86,6 +114,7 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
     restorePending(): readonly string[] { return restoreIds; },
     restoreStatus() { return { state: restoreState, reason: restoreReason, batchId: restoreBatch, submitted: restoreSubmitted }; },
     manualReason(): string | undefined { return manualReason; },
+    autoStatus(): AutoStatus { return autoState; },
     restoreEligible,
     preview(event: TurnEndEvent, ctx: ExtensionContext): ShakePlan { return makePlan(event, ctx, journalAt(ctx, event.context.contextEntries), randomUUID()); },
     previewCurrent(ctx: ExtensionContext): ShakePlan {
@@ -104,10 +133,12 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
     },
     reset(): void {
       tracker.reset(); controller.reset(); restoreIds = []; restoreScope = undefined; restoreRequestId = undefined; restoreBatch = undefined; restoreSubmitted = false; restoreState = 'none'; restoreReason = undefined; boundary = undefined; manualReason = undefined; manualRequestId = undefined;
+      autoScope = undefined; autoPending = undefined; autoBlockedLeaf = undefined; autoCooldownReason = undefined; autoState = { state: 'idle', cooldownRemaining: 0 };
     },
     reconcile(ctx: ExtensionContext) {
       const entries = ctx.sessionManager.buildSessionProjection().entries;
       const journal = journalAt(ctx, entries);
+      reconcileAuto(journal, ctx.sessionManager.getBranch(), `${ctx.sessionManager.getSessionId()}:${ctx.cwd}`);
       reconcileRequests(journal, entries, `${ctx.sessionManager.getSessionId()}:${ctx.cwd}`);
       return journal;
     },
@@ -116,10 +147,17 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
       controller.switchScope(scope);
       const branch = ctx.sessionManager.getBranch();
       const journal = journalAt(ctx, event.context.contextEntries);
+      const manualWasPending = controller.status().manual === 'pending';
+      const restoreWasPending = restoreState === 'pending';
+      reconcileAuto(journal, branch, scope);
       reconcileRequests(journal, event.context.contextEntries, scope);
       const safe = event.outcome === 'completed' && !ctx.hasPendingMessages() && event.context.pendingMessages.length === 0 && !event.entries.some(entry => entry.type === 'compaction');
       boundary = safe ? { messageEntryId: event.messageEntryId, toolResultEntryIds: [...event.toolResultEntryIds], turnIndex: event.turnIndex, scope } : undefined;
-      if (journal.conflicts.includes('journal_conflict') || journal.conflicts.includes('scan_budget_exceeded') || !safe) { manualReason = journal.conflicts[0] ?? 'invalid_snapshot'; return; }
+      if (journal.conflicts.includes('journal_conflict') || journal.conflicts.includes('scan_budget_exceeded') || !safe) {
+        manualReason = journal.conflicts[0] ?? 'invalid_snapshot';
+        autoState = { state: 'skipped', reason: manualReason, cooldownRemaining: autoState.cooldownRemaining };
+        return;
+      }
       if (restoreIds.length > 0) {
         tracker.snapshot(event, ctx, undefined, config);
         const targets = restoreIds.flatMap(id => {
@@ -138,13 +176,47 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
         restoreSubmitted = true;
         return { entries: [...event.entries, batch.prepareDraft, ...batch.edits.map((edit): SessionBoundaryDraft => ({ type: 'context_edit', targetId: edit.targetId, replacement: { content: edit.replacement.content.map(block => ({ ...block })) } })), batch.finalizeDraft] };
       }
-      if (mode === 'off' || !controller.canSubmit({ outcome: event.outcome, pending: false, compaction: false })) { tracker.snapshot(event, ctx, undefined, config); return; }
-      if (!journal.canWrite) { manualReason = journal.conflicts[0]; return; }
+      const manual = controller.status().manual === 'pending';
+      if (mode === 'off' || (manual && !controller.canSubmit({ outcome: event.outcome, pending: false, compaction: false }))) { tracker.snapshot(event, ctx, undefined, config); return; }
+      const automatic = !manual && mode === 'auto';
+      if (!manual && (manualWasPending || restoreWasPending)) {
+        tracker.snapshot(event, ctx, undefined, config);
+        autoBlockedLeaf = branch.at(-1)?.id;
+        autoState = { state: 'skipped', reason: manualWasPending ? 'manual_settled' : 'restore_settled', cooldownRemaining: autoState.cooldownRemaining };
+        return;
+      }
+      if (!manual && !automatic) { tracker.snapshot(event, ctx, undefined, config); return; }
+      if (!journal.canWrite) {
+        if (manual) manualReason = journal.conflicts[0];
+        else autoState = { state: 'skipped', reason: journal.conflicts[0], cooldownRemaining: autoState.cooldownRemaining };
+        return;
+      }
+      if (automatic) {
+        // 所有自动 no-op 也绑定本轮 read 观察；进入规划时由 makePlan 绑定，避免重复构建快照。
+        const reason = autoPending ? 'awaiting_verification'
+          : autoBlockedLeaf === branch.at(-1)?.id ? 'auto_unverified'
+          : event.entries.length ? 'competing_boundary_drafts'
+          : event.message.role !== 'assistant' || !['stop', 'length', 'toolUse'].includes(event.message.stopReason) ? 'unknown_execution_rounds'
+          : autoCooldownReason ?? (autoState.cooldownRemaining > 0 ? 'cooldown' : undefined);
+        if (reason) {
+          tracker.snapshot(event, ctx, undefined, config);
+          autoState = { state: autoPending ? 'submitted' : 'skipped', reason, cooldownRemaining: autoState.cooldownRemaining, batchId: autoPending?.batchId };
+          return;
+        }
+        const pressure = autoPressure(event, ctx, pi, config);
+        if (pressure.reason) {
+          tracker.snapshot(event, ctx, undefined, config);
+          autoState = { state: 'skipped', reason: pressure.reason, pressureRatio: pressure.ratio, cooldownRemaining: autoState.cooldownRemaining };
+          return;
+        }
+        autoState = { state: 'idle', pressureRatio: pressure.ratio, cooldownRemaining: 0 };
+      }
       const batchId = randomUUID();
-      const plan = makePlan(event, ctx, journal, batchId);
-      manualReason = plan.reason;
+      const plan = makePlan(event, ctx, journal, batchId, automatic);
+      if (manual) manualReason = plan.reason;
+      else autoState = { ...autoState, state: 'skipped', reason: plan.reason };
       if (plan.edits.length === 0) {
-        if (plan.reason === 'no_candidates' || plan.reason === 'below_threshold') controller.noCandidates();
+        if (manual && (plan.reason === 'no_candidates' || plan.reason === 'below_threshold')) controller.noCandidates();
         return;
       }
       const targets = plan.edits.flatMap(edit => {
@@ -153,10 +225,17 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools'>, config: Con
         if (original?.type !== 'message' || original.message.role !== 'toolResult' || original.message.content.length !== 1 || original.message.content[0].type !== 'text' || anchor?.type !== 'message' || anchor.message.role !== 'toolResult' || anchor.message.content.length !== 1 || anchor.message.content[0].type !== 'text') return [];
         return [{ targetId: edit.targetId, originalText: original.message.content[0].text, beforeText: original.message.content[0].text, replacement: edit.replacement, strategy: 'R1' as const, anchorId: edit.anchorId, anchorHash: createHash('sha256').update(anchor.message.content[0].text).digest('hex'), estimatedSavings: edit.savings, role: 'toolResult' as const }];
       });
-      const batch = buildBatch({ kind: 'shake', requestId: manualRequestId ?? batchId, batchId, targets, maxEditsPerBoundary: config.maxEditsPerBoundary });
+      const batch = buildBatch({ kind: 'shake', requestId: automatic ? `auto:${randomUUID()}` : manualRequestId ?? batchId, batchId, targets, maxEditsPerBoundary: config.maxEditsPerBoundary });
       if (!batch) return;
+      if (automatic && batch.prepareDraft.data.targets.reduce((sum, target) => sum + target.estimatedSavings, 0) < config.minSavingsTokens) {
+        autoState = { ...autoState, state: 'skipped', reason: 'below_threshold' };
+        return;
+      }
       const edits: SessionBoundaryDraft[] = batch.edits.map(edit => ({ type: 'context_edit', targetId: edit.targetId, replacement: { content: edit.replacement.content.map(block => ({ ...block })) } }));
-      controller.submitted(batch.batchId);
+      if (automatic) {
+        autoPending = { batchId: batch.batchId, scope, leafId: branch.at(-1)?.id };
+        autoState = { ...autoState, state: 'submitted', reason: 'awaiting_verification', batchId: batch.batchId };
+      } else controller.submitted(batch.batchId);
       return { entries: [...event.entries, batch.prepareDraft, ...edits, batch.finalizeDraft] };
     },
     observeCall: (event: Parameters<typeof tracker.observeToolCall>[0], ctx: Parameters<typeof tracker.observeToolCall>[2]): void => tracker.observeToolCall(event, pi, ctx),

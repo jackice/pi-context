@@ -1,16 +1,16 @@
 # pi-context
 
-Experimental, recoverable tool-output deduplication for Pi. Version `0.1.0-alpha.1` is an opt-in observe/manual candidate, **not a general-purpose context compressor or a stable release**.
+Recoverable strict tool-output deduplication for Pi. Version `0.1.1` adds explicitly enabled automatic scheduling for strict R1. It is **not a general-purpose or lossless context compressor**, and broad natural-task benefit remains unestablished.
 
 ## Status and limitations
 
-Scoped functional-safety acceptance passed on Pi 1.9.1: strict native-read deduplication, persisted ownership reconciliation, independently authorized recovery, safe-boundary restore, branch isolation and isolated package roundtrips. This does not establish broad compatibility or natural-task benefit. The original H5 quality/benefit gate remains unaccepted. Automatic mode, log reduction (R2), endpoint deduplication and custom rendering remain disabled.
+Scoped functional-safety acceptance passed on Pi 1.9.1: strict native-read deduplication, persisted ownership reconciliation, independently authorized recovery, safe-boundary restore, branch isolation and isolated package roundtrips. This does not establish broad compatibility or natural-task benefit. The original H5 quality/benefit gate remains unaccepted. Log reduction (R2), endpoint deduplication, lossy structured compression and custom rendering remain disabled.
 
 Natural-history discovery did not establish eligible opportunities under the current conservative rules. Expect frequent no-ops. Token reduction is an estimate, not provider billing or quota savings. Context edits do not shrink the Session file.
 
 ## Installation and opt-in use
 
-This repository prepares an experimental alpha package; registry publication is a separate maintainer decision. To try the source locally with an existing Pi installation:
+Install the explicitly pinned version with `pi install npm:@jackice/pi-context@0.1.1`, then reload or restart Pi. The package remains on the conservative `alpha` distribution tag. To build the source locally with an existing Pi installation:
 
 ```sh
 bun install --ignore-scripts
@@ -23,7 +23,7 @@ Load only `dist/index.js` through Pi's public extension loader. Do not load anyt
 ## Commands
 
 - `/context`: verified status and failure reasons.
-- `/context off` / `/context observe`: stop new pruning or enable analysis/manual requests. Auto activation is rejected.
+- `/context off` / `/context observe` / `/context auto`: stop new pruning, enable manual requests, or explicitly enable automatic strict R1 scheduling. Mode changes persist only in the active session branch.
 - `/shake preview`: read-only plan; it neither schedules work nor promises savings.
 - `/shake`: schedule one attempt at the next safe completed tool boundary. It does not call a model or immediately change the next request. No candidates ends the request as a no-op; it is not continuous background pruning.
 - `/shake cancel`: cancel an unsubmitted request.
@@ -41,7 +41,7 @@ Source-enriched read results with independent metadata remain unchanged; pi-sour
 
 Native compaction is controlled by Pi. Verified historical references in native summaries do not promise raw text remains visible. Recovery still requires the original Session, branch/hash verification and fresh authorization. This extension does not reconstruct checkpoint-external context or override native compaction.
 
-Journal reconciliation is bounded, by default 2,000 ancestor entries and 8 MiB. Exhaustion fails closed with `scan_budget_exceeded`: writes and recovery are unavailable when ownership is unknown. This is a large-session limitation, not unbounded-history support. Peer `>=1.9.1` denotes the minimum public capabilities, not certification of every future release.
+Journal reconciliation is bounded, by default 2,000 ancestor entries and 8 MiB. Exhaustion fails closed with `scan_budget_exceeded`: writes and recovery are unavailable when ownership is unknown. This is a large-session limitation, not unbounded-history support. Wildcard peers follow the host loader contract; Pi 1.9.1 is the verified baseline, not certification of every future release.
 
 ## Configuration
 
@@ -51,7 +51,9 @@ Configuration is read only from `pi-context.json` in the public Pi agent directo
 {"version":1,"mode":"observe","protectRecentTokens":16000,"protectRecentExecutionTurns":2,"minSavingsTokens":4000,"targetSavingsTokens":8000,"autoPressureRatio":0.60,"minRegionTokens":400,"maxEditsPerBoundary":16,"minTurnsBetweenAuto":4,"maxScanEntries":2000,"maxScanBytes":8388608,"maxRecoveryBytes":16384,"enableLogReduction":false}
 ```
 
-Unknown fields are rejected. Protection/savings floors cannot be lowered below defaults. Limits: 1–64 edits, 4–16384 recovery bytes, up to 10,000 scan entries and 32 MiB. Accepting an auto/R2 configuration field does not enable those capabilities.
+Unknown fields are rejected. Protection/savings floors cannot be lowered below defaults. Limits: 1–64 edits, 4–16384 recovery bytes, up to 10,000 scan entries and 32 MiB. R2 remains disabled even if its configuration field is accepted.
+
+Auto remains opt-in: set `mode` to `auto` in the global file or run `/context auto`. At safe completed execution boundaries, restore work and manual requests take priority. Auto requires reliable public context usage and model-window information, at least 60% estimated pressure, at least 4,000 estimated net tokens saved, and, by default, four completed execution turns since the last verified successful automatic batch (`minTurnsBetweenAuto`, where zero disables cooldown). Unknown pressure, conflicts or incomplete ownership scans produce a no-op. Automatic scheduling never widens R1 eligibility or recent protection, calls a model, forces continuation, or overrides native compaction. `/context` reports the automatic state and skip reason. Frequent no-ops are expected; automatic scheduling does not establish cache-aware savings. Revert to `/context observe` or `/context off` to stop automatic edits.
 
 ## Disable, restore and uninstall
 
@@ -68,6 +70,6 @@ bun run build
 npm pack --dry-run
 ```
 
-CI uses synthetic unit/contract fixtures and no personal credentials. Real-host and provider evidence was collected separately; private/raw logs are intentionally excluded from Git. The local checkout may contain additional diagnostics that are not part of the public source snapshot. Tests do not establish natural-task benefit. No automatic mode or stable-release claim follows from the experimental safety acceptance.
+CI uses synthetic unit/contract fixtures and no personal credentials. Real-host and provider evidence was collected separately; private/raw logs are intentionally excluded from Git. The local checkout may contain additional diagnostics that are not part of the public source snapshot. Tests do not establish natural-task benefit. Automatic strict R1 scheduling is separately verified for 0.1.1; it does not convert the original H5 benefit gate into a pass.
 
 ESM output keeps packages external and does not bundle Pi or pi-tui. License: MIT.
