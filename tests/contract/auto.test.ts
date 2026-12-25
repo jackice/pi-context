@@ -128,8 +128,44 @@ test('inactive tool definitions do not inflate the current request pressure', ()
   try {
     f.setUsage({ tokens: 0, contextWindow: 100000, percent: 0 });
     const all = f.tools.getAllTools();
-    f.tools.getAllTools = () => [...all, { ...all[0], name: 'inactive-mcp', description: 'unused'.repeat(30000) }];
+    f.tools.getAllTools = () => [...all, { ...all[0], name: 'inactive-mcp', description: 'unused'.repeat(60000) }];
     f.tools.getActiveTools = () => ['read'];
+    const event = f.candidates();
+    expect(f.runtime.onTurnEnd(event, f.ctx)).toBeUndefined();
+    f.tools.getActiveTools = () => ['read', 'inactive-mcp'];
+    expect(f.runtime.onTurnEnd(event, f.ctx)?.entries.some(entry => entry.type === 'context_edit')).toBe(true);
+  } finally { f.close(); }
+});
+
+test('non-model-visible tool details do not inflate automatic pressure', () => {
+  const f = fixture();
+  try {
+    f.setUsage({ tokens: 0, contextWindow: 100000, percent: 0 });
+    f.observe('Edited file successfully');
+    const detailsId = f.manager.appendMessage({ role: 'toolResult', toolName: 'edit', toolCallId: 'edit-details', content: [{ type: 'text', text: 'Edited file successfully' }], details: { diff: 'x'.repeat(300000) }, isError: false, timestamp: 2 });
+    const event = f.candidates();
+    const persisted = event.context.contextEntries.find(entry => entry.sourceEntry.id === detailsId)?.messages[0];
+    expect(persisted).toHaveProperty('details.diff');
+    expect(f.runtime.onTurnEnd(event, f.ctx)).toBeUndefined();
+  } finally { f.close(); }
+});
+
+test('visible bash and summary text contributes to automatic pressure', () => {
+  const f = fixture();
+  try {
+    f.setUsage({ tokens: 0, contextWindow: 100000, percent: 0 });
+    f.manager.appendMessage({ role: 'bashExecution', command: 'git status', output: '中'.repeat(30000), exitCode: 0, cancelled: false, truncated: false, timestamp: 1 });
+    f.manager.appendMessage({ role: 'branchSummary', summary: '中'.repeat(30000), fromId: null, timestamp: 2 });
+    const event = f.candidates();
+    expect(f.runtime.onTurnEnd(event, f.ctx)?.entries.some(entry => entry.type === 'context_edit')).toBe(true);
+  } finally { f.close(); }
+});
+
+test('excluded bash output does not contribute to automatic pressure', () => {
+  const f = fixture();
+  try {
+    f.setUsage({ tokens: 0, contextWindow: 100000, percent: 0 });
+    f.manager.appendMessage({ role: 'bashExecution', command: 'secret-dump', output: 'x'.repeat(300000), exitCode: 0, cancelled: false, truncated: false, excludeFromContext: true, timestamp: 1 });
     const event = f.candidates();
     expect(f.runtime.onTurnEnd(event, f.ctx)).toBeUndefined();
   } finally { f.close(); }

@@ -68,8 +68,14 @@ export function autoPressure(event: TurnEndEvent, ctx: ExtensionContext, pi: Pic
   }
   if (!text(prompt) || event.context.contextEntries.length > config.maxScanEntries) return { reason: 'projection_unavailable' };
   for (const entry of event.context.contextEntries) {
-    const messages = entry.messages.filter(message => message.role !== 'system');
-    if (!value(messages)) return { reason: 'projection_unavailable' };
+    for (const message of entry.messages) {
+      if (message.role === 'system' || (message.role === 'bashExecution' && message.excludeFromContext)) continue;
+      const visible = message.role === 'compactionSummary' || message.role === 'branchSummary'
+        ? message.summary
+        : message.role === 'bashExecution' ? [message.command, message.output]
+        : message.content;
+      if (!value(visible)) return { reason: 'projection_unavailable' };
+    }
   }
   const activeNames = new Set(pi.getActiveTools());
   const tools = pi.getAllTools().filter(tool => activeNames.has(tool.name));
