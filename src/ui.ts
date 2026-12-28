@@ -8,7 +8,6 @@ export interface ShakeNoticeData {
   readonly batchId: string;
   readonly kind: 'shake' | 'restore';
   readonly state: 'Applied' | 'Partial' | 'Restored';
-  readonly source: 'auto' | 'manual';
   readonly regions: number;
   readonly plannedRegions: number;
   readonly estimatedSavings: number;
@@ -29,13 +28,12 @@ export function parseShakeNotice(value: unknown): ShakeNoticeData | undefined {
   if (data.schemaVersion !== 1 || typeof data.batchId !== 'string' || !data.batchId.length
     || (data.kind !== 'shake' && data.kind !== 'restore')
     || !['Applied', 'Partial', 'Restored'].includes(data.state as string)
-    || (data.source !== 'auto' && data.source !== 'manual')
     || typeof data.regions !== 'number' || !Number.isInteger(data.regions) || data.regions < 1
     || typeof data.plannedRegions !== 'number' || !Number.isInteger(data.plannedRegions) || data.plannedRegions < data.regions
     || typeof data.estimatedSavings !== 'number' || !Number.isFinite(data.estimatedSavings)) return;
   if (data.kind === 'restore' && data.state !== 'Restored') return;
   if (data.kind === 'shake' && (data.state === 'Restored' || data.estimatedSavings <= 0)) return;
-  return data as unknown as ShakeNoticeData;
+  return { schemaVersion: 1, batchId: data.batchId, kind: data.kind, state: data.state as ShakeNoticeData['state'], regions: data.regions, plannedRegions: data.plannedRegions, estimatedSavings: data.estimatedSavings };
 }
 
 function formatTokenCount(value: number): string {
@@ -55,7 +53,7 @@ export function renderShakeNotice(data: unknown, expanded: boolean, style: Notic
   const parsed = parseShakeNotice(data);
   if (!parsed) return { render: () => [], invalidate: () => {} };
   const plain = formatShakeNotice(parsed);
-  const help = expanded ? `batch ${parsed.batchId} · ${parsed.source}` : undefined;
+  const help = expanded ? `batch ${parsed.batchId}` : undefined;
   return {
     render(width: number): readonly string[] {
       const limit = Math.max(1, width);
@@ -68,7 +66,6 @@ export function renderShakeNotice(data: unknown, expanded: boolean, style: Notic
 }
 
 export function pendingShakeNotices(journal: JournalResult, branch: readonly { type: string; customType?: string; data?: unknown }[]): ShakeNoticeData[] {
-  if (journal.conflicts.length) return [];
   const shown = new Set<string>();
   for (const entry of branch) {
     if (entry.type !== 'custom' || entry.customType !== SHAKE_NOTICE_TYPE) continue;
@@ -88,10 +85,10 @@ function noticeForBatch(batch: ReconciledBatch): ShakeNoticeData | undefined {
   if (batch.kind === 'shake' && (batch.state === 'Applied' || batch.state === 'Partial')) {
     const applied = batch.targets.filter(target => target.state === 'Applied');
     if (!applied.length) return;
-    return { schemaVersion: 1, batchId: batch.batchId, kind: 'shake', state: batch.state, source: batch.requestId?.startsWith('auto:') ? 'auto' : 'manual', regions: applied.length, plannedRegions: batch.targets.length, estimatedSavings: applied.reduce((sum, target) => sum + target.estimatedSavings, 0) };
+    return { schemaVersion: 1, batchId: batch.batchId, kind: 'shake', state: batch.state, regions: applied.length, plannedRegions: batch.targets.length, estimatedSavings: applied.reduce((sum, target) => sum + target.estimatedSavings, 0) };
   }
   if (batch.kind === 'restore' && batch.state === 'Restored') {
-    return { schemaVersion: 1, batchId: batch.batchId, kind: 'restore', state: 'Restored', source: 'manual', regions: batch.targets.length, plannedRegions: batch.targets.length, estimatedSavings: batch.targets.reduce((sum, target) => sum + target.estimatedSavings, 0) };
+    return { schemaVersion: 1, batchId: batch.batchId, kind: 'restore', state: 'Restored', regions: batch.targets.length, plannedRegions: batch.targets.length, estimatedSavings: batch.targets.reduce((sum, target) => sum + target.estimatedSavings, 0) };
   }
 }
 

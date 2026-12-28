@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.3 — 2026-12-28
+
+- Show verified transcript notices for every committed shake regardless of whether scheduling was manual or automatic; omit source labels and tolerate legacy persisted source fields.
+
 ## 0.1.2 — 2026-12-28
 
 - Show verified `Shaken`, `Partially shaken` and `Restored` records in the interactive transcript after reconciling committed edits; keep notices out of model context and deduplicate by batch across reload/tree.
