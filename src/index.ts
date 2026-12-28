@@ -6,9 +6,10 @@ import { Type } from 'typebox';
 import { getAgentDir, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { DEFAULT_CONFIG, parseConfig } from './config.ts';
 import { createRuntime } from './integration/runtime.ts';
+import type { JournalResult } from './integration/journal.ts';
 import { parseContextCommand, parseShakeCommand, resolveSessionIntent } from './commands.ts';
 import { recoverOwned } from './recovery.ts';
-import { contextStatus } from './ui.ts';
+import { contextStatus, pendingShakeNotices, renderShakeNotice, SHAKE_NOTICE_TYPE, type ShakeNoticeData } from './ui.ts';
 
 export default function piContext(pi: ExtensionAPI): void {
   const configPath = path.join(getAgentDir(), 'pi-context.json');
@@ -25,8 +26,13 @@ export default function piContext(pi: ExtensionAPI): void {
   runtime.setMode(mode);
   let collision = false;
   let recordedManual: string | undefined;
+  const emitShakeNotices = (ctx: ExtensionContext, journal: JournalResult): void => {
+    if (ctx.mode !== 'tui') return;
+    for (const notice of pendingShakeNotices(journal, ctx.sessionManager.getBranch())) pi.appendEntry<ShakeNoticeData>(SHAKE_NOTICE_TYPE, notice);
+  };
   const syncIntentCompletion = (ctx: ExtensionContext): void => {
     const journal = runtime.reconcile(ctx);
+    emitShakeNotices(ctx, journal);
     if (journal.conflicts.includes('scan_budget_exceeded')) return;
     const status = runtime.controller.status().manual;
     if (['applied', 'partial', 'failed', 'no-op'].includes(status) && recordedManual !== status) {
@@ -63,6 +69,7 @@ export default function piContext(pi: ExtensionAPI): void {
     mode = invalidConfig ? 'off' : restoredMode;
     runtime.setMode(mode);
     const journal = runtime.reconcile(ctx);
+    emitShakeNotices(ctx, journal);
     if (!invalidConfig && intent.manual?.state === 'pending') {
       const committed = journal.batches.find(batch => batch.requestId === intent.manual?.requestId);
       runtime.setManualRequestId(intent.manual.requestId); runtime.controller.requestManual(scope(ctx));
@@ -87,6 +94,9 @@ export default function piContext(pi: ExtensionAPI): void {
     return runtime.onTurnEnd(event, ctx);
   });
   pi.on('agent_settled', (_event, ctx) => { syncIntentCompletion(ctx); });
+  if (typeof pi.registerEntryRenderer === 'function') {
+    pi.registerEntryRenderer<ShakeNoticeData>(SHAKE_NOTICE_TYPE, (entry, { expanded }, theme) => renderShakeNotice(entry.data, expanded, theme));
+  }
   pi.registerCommand('shake', { description: 'Preview or schedule conservative context hygiene', handler: async (args, ctx) => {
     const command = parseShakeCommand(args);
     if (!command) { notify(ctx, 'Invalid /shake arguments', 'error'); return; }
@@ -110,6 +120,7 @@ export default function piContext(pi: ExtensionAPI): void {
     if (!command) { notify(ctx, 'Invalid /context arguments', 'error'); return; }
     if (command.kind === 'status') {
       const journal = runtime.reconcile(ctx);
+      emitShakeNotices(ctx, journal);
       const intent = resolveSessionIntent(ctx.sessionManager.getBranch());
       const restore = runtime.restoreStatus();
       const auto = runtime.autoStatus();

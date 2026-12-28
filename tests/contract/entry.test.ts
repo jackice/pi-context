@@ -7,6 +7,7 @@ import { SessionManager, type ExtensionAPI, type ExtensionContext, type TurnEndE
 import piContext from '../../src/index.ts';
 import { buildBatch } from '../../src/integration/journal.ts';
 import { resolveSessionIntent } from '../../src/commands.ts';
+import { parseShakeNotice, SHAKE_NOTICE_TYPE } from '../../src/ui.ts';
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const assistant = (content: TurnEndEvent['message']['content'] = []): TurnEndEvent['message'] => ({ role: 'assistant', content, api: 'openai-responses', provider: 'fixture', model: 'fixture', usage, stopReason: content.length ? 'toolUse' : 'stop', timestamp: 1 });
@@ -313,5 +314,61 @@ test('tool collision refuses auto activation without persisting a mode', async (
     await h.command('context', 'auto');
     expect(resolveSessionIntent(h.manager.getBranch()).mode).toBeUndefined();
     expect(h.notices.at(-1)).toContain('collision');
+  } finally { h.close(); }
+});
+
+test('verified shake appends one durable transcript notice and does not duplicate after reload or tree', () => {
+  const h = harness();
+  try {
+    h.owned();
+    const beforeMessages = h.manager.buildSessionProjection().messages.length;
+    expect(h.manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE)).toHaveLength(0);
+    h.emit('agent_settled');
+    const notices = h.manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE);
+    expect(notices).toHaveLength(1);
+    expect(parseShakeNotice(notices[0].type === 'custom' ? notices[0].data : undefined)).toMatchObject({ kind: 'shake', state: 'Applied', regions: 1, plannedRegions: 1, estimatedSavings: 300 });
+    expect(h.manager.buildSessionProjection().messages.length).toBe(beforeMessages);
+    h.emit('agent_settled'); h.emit('session_tree'); h.emit('session_start');
+    expect(h.manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE)).toHaveLength(1);
+  } finally { h.close(); }
+});
+
+test('submitted shake is shown only after edits are committed; partial batches remain visibly partial', async () => {
+  const h = harness();
+  try {
+    const first = harness();
+    try {
+      first.turn(true); first.turn(true); for (let i = 0; i < 4; i++) first.turn();
+      await first.command('shake', 'schedule');
+      const submitted = first.turn().result!;
+      expect(submitted.entries.some(entry => entry.type === 'context_edit')).toBe(true);
+      first.emit('agent_settled');
+      expect(first.manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE)).toHaveLength(0);
+      first.commit(submitted.entries); first.emit('agent_settled');
+      const notices = first.manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE);
+      expect(notices).toHaveLength(1);
+      expect(parseShakeNotice(notices[0].type === 'custom' ? notices[0].data : undefined)).toMatchObject({ state: 'Applied', regions: 1 });
+    } finally { first.close(); }
+    h.owned(2, true);
+    h.emit('agent_settled');
+    const partial = h.manager.getBranch().find(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE);
+    expect(parseShakeNotice(partial?.type === 'custom' ? partial.data : undefined)).toMatchObject({ state: 'Partial', regions: 1, plannedRegions: 2 });
+  } finally { h.close(); }
+});
+
+test('verified restore appends a restored notice', async () => {
+  const h = harness();
+  try {
+    const { targets } = h.owned();
+    h.emit('agent_settled');
+    await h.command('context', `restore ${targets[0]}`);
+    const submitted = h.turn().result!;
+    h.commit(submitted.entries);
+    h.emit('agent_settled');
+    const restored = h.manager.getBranch().filter(entry => entry.type === 'custom' && entry.customType === SHAKE_NOTICE_TYPE)
+      .map(entry => entry.type === 'custom' ? parseShakeNotice(entry.data) : undefined)
+      .filter(notice => notice?.kind === 'restore');
+    expect(restored).toHaveLength(1);
+    expect(restored[0]).toMatchObject({ kind: 'restore', state: 'Restored', regions: 1 });
   } finally { h.close(); }
 });

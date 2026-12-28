@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2 — 2026-12-28
+
+- Show verified `Shaken`, `Partially shaken` and `Restored` records in the interactive transcript after reconciling committed edits; keep notices out of model context and deduplicate by batch across reload/tree.
+
 ## 0.1.1 — 2026-12-23
 
 - Add opt-in automatic strict R1 scheduling at safe completed execution boundaries.
