@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,10 @@ import type { JournalResult } from './integration/journal.ts';
 import { parseContextCommand, parseShakeCommand, resolveSessionIntent } from './commands.ts';
 import { recoverOwned } from './recovery.ts';
 import { contextStatus, pendingShakeNotices, renderShakeNotice, SHAKE_NOTICE_TYPE, type ShakeNoticeData } from './ui.ts';
+
+function canonicalPath(value: string): string {
+  try { return realpathSync(value); } catch { return path.resolve(value); }
+}
 
 export default function piContext(pi: ExtensionAPI): void {
   const configPath = path.join(getAgentDir(), 'pi-context.json');
@@ -83,7 +87,7 @@ export default function piContext(pi: ExtensionAPI): void {
   };
   pi.on('session_start', (_event, ctx) => {
     const recoveryTool = pi.getAllTools().find((tool) => tool.name === 'context_recover');
-    collision = recoveryTool !== undefined && path.resolve(recoveryTool.sourceInfo.path) !== path.resolve(fileURLToPath(import.meta.url));
+    collision = recoveryTool !== undefined && canonicalPath(recoveryTool.sourceInfo.path) !== canonicalPath(fileURLToPath(import.meta.url));
     restoreIntents(ctx);
   });
   pi.on('session_tree', (_event, ctx) => restoreIntents(ctx));

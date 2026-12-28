@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { SessionManager, type ExtensionAPI, type ExtensionContext, type TurnEndEvent, type SessionBoundaryDraft } from '@earendil-works/pi-coding-agent';
 import piContext from '../../src/index.ts';
 import { buildBatch } from '../../src/integration/journal.ts';
@@ -12,7 +13,7 @@ import { parseShakeNotice, SHAKE_NOTICE_TYPE } from '../../src/ui.ts';
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 const assistant = (content: TurnEndEvent['message']['content'] = []): TurnEndEvent['message'] => ({ role: 'assistant', content, api: 'openai-responses', provider: 'fixture', model: 'fixture', usage, stopReason: content.length ? 'toolUse' : 'stop', timestamp: 1 });
 
-function harness(collision = false) {
+function harness(collision = false, recoveryPath?: string) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'pi-context-entry-')));
   writeFileSync(join(cwd, 'source.ts'), 'fixture');
   const manager = SessionManager.inMemory(cwd);
@@ -21,7 +22,8 @@ function harness(collision = false) {
   const handlers = new Map<string, (event: unknown, ctx: ExtensionContext) => unknown>();
   let confirmations = 0;
   const tools = [{ name: 'read', description: 'fixture', parameters: { type: 'object', properties: {} }, exposure: 'direct', sourceInfo: { path: 'builtin:read', source: 'builtin', scope: 'temporary', origin: 'top-level' } }];
-  if (collision) tools.push({ ...tools[0], name: 'context_recover', sourceInfo: { ...tools[0].sourceInfo, path: '/foreign/context.ts' } });
+  if (recoveryPath) tools.push({ ...tools[0], name: 'context_recover', sourceInfo: { ...tools[0].sourceInfo, path: recoveryPath } });
+  else if (collision) tools.push({ ...tools[0], name: 'context_recover', sourceInfo: { ...tools[0].sourceInfo, path: '/foreign/context.ts' } });
   const pi = {
     getAllTools: () => tools,
     registerTool: () => {},
@@ -306,6 +308,18 @@ test('explicit auto activation persists across reload and can be disabled', asyn
     await h.command('context', 'off');
     expect(resolveSessionIntent(h.manager.getBranch()).mode).toBe('off');
   } finally { h.close(); }
+});
+
+test('symlinked install path to the same extension is not a tool collision', async () => {
+  const linkDir = mkdtempSync(join(tmpdir(), 'pi-context-symlink-'));
+  const link = join(linkDir, 'index.ts');
+  symlinkSync(fileURLToPath(new URL('../../src/index.ts', import.meta.url)), link);
+  const h = harness(false, link);
+  try {
+    await h.command('context', 'auto');
+    expect(resolveSessionIntent(h.manager.getBranch()).mode).toBe('auto');
+    expect(h.notices.at(-1)).toBe('Context mode auto');
+  } finally { h.close(); rmSync(linkDir, { recursive: true, force: true }); }
 });
 
 test('tool collision refuses auto activation without persisting a mode', async () => {

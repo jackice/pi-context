@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4 — 2026-12-28
+
+- Resolve real paths before comparing the registered `context_recover` tool with this extension so symlinked Pi installations do not trigger a false collision.
+
 ## 0.1.3 — 2026-12-28
 
 - Show verified transcript notices for every committed shake regardless of whether scheduling was manual or automatic; omit source labels and tolerate legacy persisted source fields.
