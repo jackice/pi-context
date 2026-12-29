@@ -254,6 +254,59 @@ test('planner safety rejection remains pending and exposes its reason instead of
   expect(runtime.manualReason()).toBe('invalid_snapshot');
 });
 
+test('restore does not submit drafts when the current snapshot is invalid', () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'pi-context-restore-gate-')));
+  writeFileSync(join(cwd, 'source.ts'), 'current disk is not historical evidence');
+  try {
+    const manager = SessionManager.inMemory(cwd);
+    const tools: Pick<ExtensionAPI, 'getAllTools'> = { getAllTools: () => [{ name: 'read', description: 'fixture', parameters: { type: 'object', properties: {} }, exposure: 'direct', sourceInfo: { path: 'builtin:read', source: 'builtin', scope: 'temporary', origin: 'top-level' } }] };
+    const runtime = createRuntime(tools, { ...DEFAULT_CONFIG, protectRecentTokens: 0, protectRecentExecutionTurns: 0, minRegionTokens: 1 });
+    const ctx = { cwd, sessionManager: manager, hasPendingMessages: () => false } as unknown as ExtensionContext;
+    const original = 'restore gate fixture\n'.repeat(100);
+    let event!: TurnEndEvent;
+    let readEvent!: TurnEndEvent;
+    function turn(index: number, read = true): void {
+      const toolCallId = `restore-${index}`;
+      const input = { path: 'source.ts' };
+      const message = assistant(read ? [{ type: 'toolCall', id: toolCallId, name: 'read', arguments: input }] : []);
+      const messageEntryId = manager.appendMessage(message);
+      const toolResults: TurnEndEvent['toolResults'] = [];
+      if (read) {
+        runtime.observeCall({ type: 'tool_call', toolName: 'read', toolCallId, input }, ctx);
+        const result = { type: 'tool_result' as const, toolName: 'read', toolCallId, input, content: [{ type: 'text' as const, text: original }], isError: false };
+        runtime.observeResult(result, ctx);
+        toolResults.push({ role: 'toolResult', toolName: 'read', toolCallId, content: result.content, isError: false, timestamp: 1 });
+      }
+      const toolResultEntryIds = toolResults.map(result => manager.appendMessage(result));
+      const projection = manager.buildSessionProjection();
+      event = { type: 'turn_end', turnIndex: index, message, messageEntryId, toolResults, toolResultEntryIds, outcome: 'completed', entries: [], continue: false, context: { contextEntries: projection.entries, contextMessages: projection.messages, llmMessages: [], pendingMessages: [], canContinue: false } };
+      runtime.tracker.snapshot(event, ctx);
+    }
+    turn(1);
+    const target = event.toolResultEntryIds[0];
+    turn(2);
+    readEvent = event;
+    turn(3, false);
+    runtime.controller.requestManual(`${manager.getSessionId()}:${cwd}`);
+    const drafts = runtime.onTurnEnd(event, ctx)!.entries;
+    for (const draft of drafts) {
+      if (draft.type === 'custom') manager.appendCustomEntry(draft.customType, draft.data);
+      else if (draft.type === 'context_edit') manager.appendContextEdit(draft.targetId, draft.replacement);
+    }
+    const projection = manager.buildSessionProjection();
+    event = { ...event, context: { ...event.context, contextEntries: projection.entries, contextMessages: projection.messages } };
+    runtime.scheduleRestore([target], `${manager.getSessionId()}:${cwd}`);
+    const invalidMessage = { ...event, message: { ...event.message, timestamp: 9 } };
+    expect(runtime.onTurnEnd(invalidMessage, ctx)).toBeUndefined();
+    expect(runtime.restoreStatus().state).toBe('pending');
+    expect(runtime.restorePending()).toEqual([target]);
+    const invalidResult = { ...event, toolResults: readEvent.toolResults.map(result => ({ ...result, timestamp: 9 })), toolResultEntryIds: [...readEvent.toolResultEntryIds] };
+    expect(runtime.onTurnEnd(invalidResult, ctx)).toBeUndefined();
+    expect(runtime.restoreStatus().state).toBe('pending');
+    expect(runtime.onTurnEnd(event, ctx)?.entries.some(entry => entry.type === 'context_edit' && entry.targetId === target)).toBe(true);
+  } finally { rmSync(cwd, { recursive: true, force: true }); }
+});
+
 test('runtime passes configured scan limits to all reconciliation paths', () => {
   const manager = SessionManager.inMemory('/fixture');
   manager.appendCustomEntry('fixture', {});

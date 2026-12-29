@@ -159,7 +159,7 @@ export function createRuntime(pi: Pick<ExtensionAPI, 'getAllTools' | 'getActiveT
         return;
       }
       if (restoreIds.length > 0) {
-        tracker.snapshot(event, ctx, undefined, config);
+        if (!tracker.snapshot(event, ctx, undefined, config).valid) return;
         const targets = restoreIds.flatMap(id => {
           const owner = journal.owned.find(entry => entry.targetId === id);
           const projected = event.context.contextEntries.find(entry => entry.sourceEntry.id === id);

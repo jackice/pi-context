@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 — 2026-12-29
+
+- Gate restore draft submission on a valid current snapshot.
+- Allow authorized recovery of a uniquely verified target when full journal reconciliation exceeds the scan budget, without skipping ownership or hash checks.
+- Sync README installation and version notes with the current alpha release.
+
 ## 0.1.4 — 2026-12-28
 
 - Resolve real paths before comparing the registered `context_recover` tool with this extension so symlinked Pi installations do not trigger a false collision.

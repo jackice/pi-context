@@ -1,6 +1,6 @@
 # pi-context
 
-Recoverable strict tool-output deduplication for Pi. Version `0.1.2` adds verified TUI transcript notices; `0.1.1` adds explicitly enabled automatic scheduling for strict R1. It is **not a general-purpose or lossless context compressor**, and broad natural-task benefit remains unestablished.
+Recoverable strict tool-output deduplication for Pi. Version `0.1.5` is the current alpha release; `0.1.3` adds source-neutral verified TUI transcript notices, `0.1.1` adds explicitly enabled automatic scheduling for strict R1, `0.1.4` fixes symlink-installed tool collision detection, and `0.1.5` adds restore snapshot gating and targeted recovery for oversized histories. It is **not a general-purpose or lossless context compressor**, and broad natural-task benefit remains unestablished.
 
 ## Status and limitations
 
@@ -10,7 +10,7 @@ Natural-history discovery did not establish eligible opportunities under the cur
 
 ## Installation and opt-in use
 
-Install the explicitly pinned version with `pi install npm:@jackice/pi-context@0.1.2`, then reload or restart Pi. The package remains on the conservative `alpha` distribution tag. To build the source locally with an existing Pi installation:
+Install the explicitly pinned version with `pi install npm:@jackice/pi-context@0.1.5`, then reload or restart Pi. The package remains on the conservative `alpha` distribution tag. To build the source locally with an existing Pi installation:
 
 ```sh
 bun install --ignore-scripts
@@ -70,6 +70,6 @@ bun run build
 npm pack --dry-run
 ```
 
-CI uses synthetic unit/contract fixtures and no personal credentials. Real-host and provider evidence was collected separately; private/raw logs are intentionally excluded from Git. The local checkout may contain additional diagnostics that are not part of the public source snapshot. Tests do not establish natural-task benefit. Automatic strict R1 scheduling is separately verified for 0.1.2; it does not convert the original H5 benefit gate into a pass.
+CI uses synthetic unit/contract fixtures and no personal credentials. Real-host and provider evidence was collected separately; private/raw logs are intentionally excluded from Git. The local checkout may contain additional diagnostics that are not part of the public source snapshot. Tests do not establish natural-task benefit. Automatic strict R1 scheduling is separately verified for 0.1.1 and later; it does not convert the original H5 benefit gate into a pass.
 
 ESM output keeps packages external and does not bundle Pi or pi-tui. License: MIT.

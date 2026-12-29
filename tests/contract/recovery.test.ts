@@ -73,12 +73,28 @@ test('recovery uses the configured scan budget before and after authorization', 
   expect(authorized).toBe(true);
 });
 
-test('oversized branch fails closed before requesting recovery authorization', async () => {
+test('oversized branch recovers a uniquely verified target through bounded ownership lookup', async () => {
   const base = ownedBranch();
   const extras: HostEntry[] = Array.from({ length: 2000 }, (_, index) => ({ id: `extra-${index}`, parentId: null, type: 'custom', customType: 'unrelated', data: {} }));
   let authorized = false;
   const harness = ports(lineage([...base, ...extras]), async () => { authorized = true; return true; });
-  await expect(recoverOwned({ entryId: 'target' }, harness)).rejects.toThrow('recovery_unavailable');
+  const page = await recoverOwned({ entryId: 'target' }, harness);
+  expect(page.text).toBe(original);
+  expect(authorized).toBe(true);
+});
+
+test('oversized branch rejects targeted recovery when ownership or hashes are ambiguous', async () => {
+  const base = ownedBranch();
+  const extras: HostEntry[] = Array.from({ length: 2000 }, (_, index) => ({ id: `extra-${index}`, parentId: null, type: 'custom', customType: 'unrelated', data: {} }));
+  let authorized = false;
+  const duplicatePrepare = { ...base[2], id: 'duplicate-prepare' };
+  const duplicate = ports(lineage([...base, duplicatePrepare, ...extras]), async () => { authorized = true; return true; });
+  await expect(recoverOwned({ entryId: 'target' }, duplicate)).rejects.toThrow('recovery_unavailable');
+  const malformed = ports(lineage([...base, { id: 'malformed-prepare', parentId: null, type: 'custom', customType: 'pi-context.prepare.v1', data: { bad: true } }, ...extras]), async () => { authorized = true; return true; });
+  await expect(recoverOwned({ entryId: 'target' }, malformed)).rejects.toThrow('recovery_unavailable');
+  const tampered = base.map((entry, index) => index === 3 ? { ...entry, replacement: { content: [{ type: 'text', text: 'wrong' }] } } : entry);
+  const tamperedHarness = ports(lineage([...tampered, ...extras]), async () => { authorized = true; return true; });
+  await expect(recoverOwned({ entryId: 'target' }, tamperedHarness)).rejects.toThrow('recovery_unavailable');
   expect(authorized).toBe(false);
 });
 
