@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6 — 2026-12-29
+
+- Align oversized targeted recovery with full journal ownership validation: check entry IDs, parent ancestry, raw-entry ordering, prior target edits, batch uniqueness, finalize `plannedCount`, and strict replacement shape.
+- Bound targeted recovery scans to a single pass with a hard 10,000-entry / 32 MiB ceiling.
+
 ## 0.1.5 — 2026-12-29
 
 - Gate restore draft submission on a valid current snapshot.

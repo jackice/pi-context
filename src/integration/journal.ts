@@ -95,7 +95,7 @@ const MAX_SCAN_PARTS = 64 * 1024;
 
 // Inspect structure without serialization or copying history. Bound empty parts,
 // nesting and keys too: a byte-only budget does not bound empty object graphs.
-function withinScanBudget(value: unknown, maxBytes: number): boolean {
+export function withinScanBudget(value: unknown, maxBytes: number): boolean {
   let bytes = 0;
   let parts = MAX_SCAN_PARTS;
   function charge(text: string): boolean {
@@ -130,14 +130,14 @@ const PREPARE = 'pi-context.prepare.v1';
 const FINALIZE = 'pi-context.finalize.v1';
 const TARGET_KEYS = ['targetId', 'originalHash', 'beforeHash', 'replacementHash', 'strategy', 'anchorId', 'anchorHash', 'estimatedSavings', 'role'];
 
-function record(value: unknown): value is Record<string, unknown> {
+export function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
-function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
+export function exactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
   const actual = Object.keys(value);
   return actual.length === keys.length && actual.every((key) => keys.includes(key));
 }
-function validText(value: unknown): value is string {
+export function validText(value: unknown): value is string {
   return typeof value === 'string' && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(value);
 }
 function textHash(text: string): string {

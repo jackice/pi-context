@@ -83,6 +83,47 @@ test('oversized branch recovers a uniquely verified target through bounded owner
   expect(authorized).toBe(true);
 });
 
+function oversized(branch: readonly HostEntry[]): HostEntry[] {
+  const extras: HostEntry[] = Array.from({ length: 2000 }, (_, index) => ({ id: `extra-${index}`, parentId: null, type: 'custom', customType: 'unrelated', data: {} }));
+  return lineage([...branch, ...extras]);
+}
+
+test('oversized targeted recovery enforces the same ownership structure as full reconciliation', async () => {
+  const base = ownedBranch();
+  const cases: readonly HostEntry[][] = [
+    // Broken parent chain.
+    oversized(base).map((entry, index) => index === 4 ? { ...entry, parentId: 'off-branch-parent' } : entry),
+    // Duplicate entry ID.
+    oversized([...base, { id: 'target', parentId: null, type: 'custom', customType: 'unrelated', data: {} }]),
+    // Raw tool result appears after prepare.
+    oversized([message('anchor'), ...persistedBatch(batch()), message('target')]),
+    // Target already edited before prepare (shake disallows prior edits).
+    oversized([message('target'), message('anchor'), { id: 'prior-edit', parentId: null, type: 'context_edit', targetId: 'target', replacement: { content: [{ type: 'text', text: 'prior' }] } }, ...persistedBatch(batch())]),
+    // Finalize plannedCount mismatch.
+    oversized(base.map((entry) => entry.type === 'custom' && entry.customType === 'pi-context.finalize.v1'
+      ? { ...entry, data: { ...(entry.data as { batchId: string }), plannedCount: 2 } } : entry)),
+    // Duplicate batch ID.
+    oversized([...base, { ...base[2], id: 'duplicate-prepare' }]),
+    // Extra replacement structure.
+    oversized(base.map((entry) => entry.type === 'context_edit'
+      ? { ...entry, replacement: { content: [{ type: 'text', text: marker }], extra: true } } : entry)),
+  ];
+  for (const branch of cases) {
+    let authorized = false;
+    const harness = ports(branch, async () => { authorized = true; return true; });
+    await expect(recoverOwned({ entryId: 'target' }, harness)).rejects.toThrow('recovery_unavailable');
+    expect(authorized).toBe(false);
+  }
+});
+
+test('oversized targeted recovery still succeeds beyond 8 MiB within the bounded scan budget', async () => {
+  const payload = 'x'.repeat(1024 * 1024);
+  const extras: HostEntry[] = Array.from({ length: 9 }, (_, index) => ({ id: `large-${index}`, parentId: null, type: 'custom', customType: 'unrelated', data: { payload } }));
+  const branch = lineage([...ownedBranch(), ...extras]);
+  const page = await recoverOwned({ entryId: 'target' }, ports(branch));
+  expect(page.text).toBe(original);
+});
+
 test('oversized branch rejects targeted recovery when ownership or hashes are ambiguous', async () => {
   const base = ownedBranch();
   const extras: HostEntry[] = Array.from({ length: 2000 }, (_, index) => ({ id: `extra-${index}`, parentId: null, type: 'custom', customType: 'unrelated', data: {} }));
